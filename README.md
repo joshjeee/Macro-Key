@@ -1,26 +1,24 @@
-# MacroKey (AliExpress 3-key macro pad)
+# MacroKey – AliExpress 3-key macro pad
 
-A small Windows desktop app with a visual interface for assigning three buttons to applications, files, or Windows shortcuts.
+MacroKey is a small Windows desktop launcher for the common CH55x/CH57x three-key macro pads using USB VID `0x1189` and PID `0x8890`.
 
-## Build / download
-Every push to `main` or manual workflow run builds a standalone Windows executable with GitHub Actions. Open the **Actions** tab, select **Build Windows EXE**, then download the `MacroKey-Windows` artifact from the completed run. The ZIP contains `MacroKey.exe`.
+## Features
+- Configure three app/file/shortcut launch targets.
+- Click the large on-screen buttons to test them.
+- Detect and program the supported macro pad.
+- Physical key 1/2/3 are programmed as Ctrl+Alt+Shift+F13/F14/F15 triggers.
+- Settings are stored in `%APPDATA%\MacroKey\settings.json`.
 
-To publish a permanent GitHub Release, create and push a version tag such as `v1.0.0`.
+## Build and download
+Every push to `main` or manual workflow run builds a standalone Windows executable. Open **Actions**, select **Build Windows EXE**, then download the `MacroKey-Windows` artifact from the completed run. The ZIP contains `MacroKey.exe`.
 
-## Use
-1. Run `MacroKey.exe`.
-2. Enter a label for each of the three buttons.
-3. Click **Browse** and choose an `.exe`, `.lnk`, `.bat`, `.cmd`, or `.url`.
-4. Click **Save settings**.
-5. Click a large tile to test launching its assigned app.
+## Important hardware compatibility
+The physical integration uses the HID protocol and default VID/PID documented by the VMacropad project. Not every visually similar AliExpress pad uses the same controller or protocol. If yours has a different VID/PID or firmware, this build may not detect or program it. Connect the pad, click **Connect / Program**, and check the connection status. The app does not flash firmware; it sends the pad's normal configuration reports.
 
-Settings are stored in `%APPDATA%\MacroKey\settings.json`.
+The global keyboard listener catches the three programmed trigger combinations and launches the matching app. On some Windows setups, keyboard hooks may require running MacroKey with the same or higher privilege level as the target application.
 
-## Hardware note
-This first build is the visual PC-side launcher and button configurator. It does not yet listen to the physical macro pad's USB key events. The referenced VMacropad project describes common CH55x/CH57x devices (often VID 1189, PID 8890), but the exact device and HID report/protocol must be confirmed before mapping physical key presses. The app can be used to configure and test launches in the meantime.
-
-## Build locally
+## Local build
 ```powershell
-python -m pip install pyinstaller
-pyinstaller --noconfirm --clean --onefile --windowed --name MacroKey main.py
+python -m pip install pyinstaller hidapi keyboard
+pyinstaller --noconfirm --clean --onefile --windowed --name MacroKey --collect-all hid main.py
 ```
