@@ -28,6 +28,7 @@ REPORT_ID = 0x03
 ACTION_IDS = (1, 2, 3)
 TRIGGER_CODES = (104, 105, 106)  # HID usages F13, F14, F15
 TRIGGER_MODIFIERS = 0x07         # Ctrl + Alt + Shift
+LED_MODES = {"Off": 0, "Static": 1, "Breathing": 2}
 HOTKEYS = ("CTRL+ALT+SHIFT+F13", "CTRL+ALT+SHIFT+F14", "CTRL+ALT+SHIFT+F15")
 DEFAULTS = [{"name": f"Button {i+1}", "path": ""} for i in range(3)]
 
@@ -139,7 +140,7 @@ class MacroPad:
                 continue
         return False
 
-    def program_launch_keys(self):
+    def program_launch_keys(self, led_mode=1):
         if not self.dev:
             connected, _ = self.connect()
             if not connected:
@@ -149,6 +150,8 @@ class MacroPad:
             ok = self.write([action, 1, 1, 0, TRIGGER_MODIFIERS, 0]) and ok
             ok = self.write([action, 1, 1, 1, TRIGGER_MODIFIERS, code]) and ok
             time.sleep(0.025)
+        # VMacropad LED command: Off=0, Static=1, Breathing=2.
+        ok = self.write([0xB0, 0x08, int(led_mode)]) and ok
         ok = self.write([0xAA, 0xAA]) and ok
         return ok
 
@@ -169,6 +172,7 @@ class MacroKeyApp:
         self.root.minsize(700, 650)
         self.root.configure(bg="#10131a")
         self.items = load_settings()
+        self.led_mode = tk.StringVar(value=self.load_led_mode())
         self.fields, self.tiles = [], []
         self.pad = MacroPad()
         self.status = tk.StringVar(value="Ready to configure your three keys")
@@ -176,6 +180,13 @@ class MacroKeyApp:
         self.build()
         self.update_tiles()
         self.root.protocol("WM_DELETE_WINDOW", self.close)
+
+    def load_led_mode(self):
+        try:
+            value = json.loads(CONFIG.read_text(encoding="utf-8")).get("led_mode", "Static")
+            return value if value in LED_MODES else "Static"
+        except (OSError, ValueError, TypeError):
+            return "Static"
 
     def label(self, parent, text, size=10, color="#e5e7eb", weight="normal"):
         return tk.Label(parent, text=text, font=("Segoe UI", size, weight),
@@ -228,8 +239,18 @@ class MacroKeyApp:
                       padx=14, pady=7).pack(side="right")
             self.fields.append((name, path))
 
+        lighting = tk.Frame(self.root, bg="#1c2230", padx=12, pady=9)
+        lighting.pack(fill="x", padx=28, pady=(18, 0))
+        self.label(lighting, "KEYPAD BACKLIGHT", 9, "#a5b4fc", "bold").pack(side="left")
+        led_menu = tk.OptionMenu(lighting, self.led_mode, *LED_MODES.keys())
+        led_menu.configure(bg="#30394c", fg="white", activebackground="#5365a0",
+                           activeforeground="white", relief="flat", highlightthickness=0,
+                           font=("Segoe UI", 9), width=12)
+        led_menu["menu"].configure(bg="#1c2230", fg="white", activebackground="#5365a0")
+        led_menu.pack(side="right")
+
         bottom = tk.Frame(self.root, bg="#10131a")
-        bottom.pack(fill="x", padx=28, pady=22)
+        bottom.pack(fill="x", padx=28, pady=16)
         tk.Button(bottom, text="Program Keys", command=self.save_and_program,
                   font=("Segoe UI", 10, "bold"), bg="#635bdb", fg="white",
                   activebackground="#7770ef", relief="flat", cursor="hand2",
@@ -258,7 +279,7 @@ class MacroKeyApp:
         self.items = self.read_fields()
         try:
             CONFIG.parent.mkdir(parents=True, exist_ok=True)
-            CONFIG.write_text(json.dumps({"buttons": self.items}, indent=2), encoding="utf-8")
+            CONFIG.write_text(json.dumps({"buttons": self.items, "led_mode": self.led_mode.get()}, indent=2), encoding="utf-8")
             self.update_tiles()
             created = create_windows_shortcuts(self.items)
         except Exception as exc:
@@ -268,7 +289,7 @@ class MacroKeyApp:
 
         def worker():
             connected, detail = self.pad.connect()
-            programmed = self.pad.program_launch_keys() if connected else False
+            programmed = self.pad.program_launch_keys(LED_MODES[self.led_mode.get()]) if connected else False
 
             def finish():
                 if connected and programmed:
