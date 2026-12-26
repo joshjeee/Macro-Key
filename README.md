@@ -1,5 +1,5 @@
 # MacroKey
-
+I made it for myself but if anyone needs it.Have fun <3
 Set up your 3-key macro pad to open your favourite apps.
 
 ## How to use
@@ -18,6 +18,5 @@ Set up your 3-key macro pad to open your favourite apps.
 - Your settings are saved automatically.
 - Only compatible 3-key macro pads are supported. Similar-looking pads may use different hardware.
 
-## Download
-
-Download `MacroKey-Windows.zip` from the latest successful run in **GitHub → Actions → Build Windows EXE**. Extract the ZIP and open `MacroKey.exe`.
+## DISCLAIMER 
+MADE WITH CHATGPT (AI)
