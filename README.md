@@ -1,5 +1,6 @@
 # MacroKey
 I made it for myself but if anyone needs it.Have fun <3
+
 Set up your 3-key macro pad to open your favourite apps.
 
 ## How to use
