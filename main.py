@@ -168,8 +168,8 @@ class MacroKeyApp:
     def __init__(self, root):
         self.root = root
         self.root.title("MacroKey")
-        self.root.geometry("760x700")
-        self.root.minsize(700, 650)
+        self.root.geometry("760x760")
+        self.root.minsize(700, 710)
         self.root.configure(bg="#10131a")
         self.items = load_settings()
         self.led_mode = tk.StringVar(value=self.load_led_mode())
