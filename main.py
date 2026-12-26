@@ -1,4 +1,4 @@
-import json, os, subprocess, tkinter as tk, threading, time
+import json, os, subprocess, tkinter as tk, threading, time, sys
 from pathlib import Path
 from tkinter import filedialog, messagebox
 
@@ -13,11 +13,13 @@ except ImportError:
 
 APP = "MacroKey"
 CONFIG = Path(os.environ.get("APPDATA", Path.home())) / APP / "settings.json"
+STARTUP = Path(os.environ.get("APPDATA", Path.home())) / r"Microsoft\\Windows\\Start Menu\\Programs\\Startup"
+STARTUP_SCRIPT = STARTUP / "MacroKey Background.vbs"
 VID, PID = 0x1189, 0x8890
 REPORT_ID = 0x03
 ACTION_IDS = (1, 2, 3)
-TRIGGER_CODES = (104, 105, 106)  # HID F13, F14, F15
-TRIGGER_MODIFIERS = 0x07         # Ctrl + Shift + Alt
+TRIGGER_CODES = (104, 105, 106)
+TRIGGER_MODIFIERS = 0x07
 DEFAULTS = [{"name": f"Button {i+1}", "path": ""} for i in range(3)]
 
 def load_settings():
@@ -30,8 +32,39 @@ def load_settings():
     except (OSError, ValueError, TypeError):
         return [x.copy() for x in DEFAULTS]
 
+def launch_target(target):
+    if target and Path(target).exists():
+        try:
+            os.startfile(target)
+        except AttributeError:
+            subprocess.Popen([target], shell=False)
+
+def run_background():
+    if not keyboard:
+        return 2
+    items = load_settings()
+    for i, item in enumerate(items):
+        combo = f"ctrl+alt+shift+f{13+i}"
+        keyboard.add_hotkey(combo, lambda p=item["path"]: launch_target(p), suppress=True)
+    keyboard.wait()
+    return 0
+
+def enable_startup():
+    STARTUP.mkdir(parents=True, exist_ok=True)
+    executable = sys.executable if getattr(sys, "frozen", False) else str(Path(__file__).resolve())
+    if getattr(sys, "frozen", False):
+        command = f'"{executable}" --background'
+    else:
+        command = f'"{executable}" "{Path(__file__).resolve()}" --background'
+    # VBScript starts the listener without displaying a console window.
+    vbs = 'Set shell = CreateObject("WScript.Shell")\\nshell.Run "' + command.replace('"', '""') + '", 0, False\\n'
+    STARTUP_SCRIPT.write_text(vbs, encoding="utf-8")
+    flags = getattr(subprocess, "DETACHED_PROCESS", 0x00000008) | getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
+    subprocess.Popen([executable, "--background"] if getattr(sys, "frozen", False)
+                     else [executable, str(Path(__file__).resolve()), "--background"],
+                     creationflags=flags, close_fds=True)
+
 class MacroPad:
-    """Basic CH57x/CH55x configuration for the common 0x1189:0x8890 pad."""
     def __init__(self):
         self.dev = None
         self.mode = None
@@ -43,7 +76,8 @@ class MacroPad:
             devices = hid.enumerate(VID, PID)
             if not devices:
                 return False, "Macro pad not found (VID 1189 / PID 8890)"
-            chosen = next((d for d in devices if d.get("interface_number") == 1), devices[0])
+            chosen = next((d for d in devices if d.get("interface_number") == 1),
+                          next((d for d in devices if "mi_01" in str(d.get("path", "")).lower()), devices[0]))
             self.dev = hid.device()
             self.dev.open_path(chosen["path"])
             self.dev.set_nonblocking(1)
@@ -73,11 +107,10 @@ class MacroPad:
             return False
         ok = True
         for action, code in zip(ACTION_IDS, TRIGGER_CODES):
-            # Two-stage key assignment used by the common VMacropad-compatible protocol.
             ok = self.write([action, 1, 1, 0, TRIGGER_MODIFIERS, 0]) and ok
             ok = self.write([action, 1, 1, 1, TRIGGER_MODIFIERS, code]) and ok
             time.sleep(0.025)
-        ok = self.write([0xAA, 0xAA]) and ok  # save configuration to device flash
+        ok = self.write([0xAA, 0xAA]) and ok
         return ok
 
     def close(self):
@@ -114,7 +147,6 @@ class MacroKeyApp:
         top.pack(fill="x", padx=28, pady=(22, 8))
         self.label(top, "MACROKEY", 22, "#ffffff", "bold").pack(anchor="w")
         self.label(top, "Three-key app launcher", 10, "#9ca3af").pack(anchor="w", pady=(3, 0))
-
         statusrow = tk.Frame(self.root, bg="#1c2230", padx=14, pady=10)
         statusrow.pack(fill="x", padx=28, pady=(14, 18))
         self.status_label = tk.Label(statusrow, textvariable=self.status, font=("Segoe UI", 9),
@@ -124,7 +156,6 @@ class MacroKeyApp:
                   font=("Segoe UI", 9, "bold"), bg="#30394c", fg="white",
                   activebackground="#5365a0", relief="flat", cursor="hand2",
                   padx=12, pady=6).pack(side="right")
-
         self.label(self.root, "QUICK LAUNCH  ·  ALSO WORKS WITH THE PHYSICAL KEYS", 10,
                    "#a5b4fc", "bold").pack(anchor="w", padx=28, pady=(4, 10))
         grid = tk.Frame(self.root, bg="#10131a")
@@ -138,7 +169,6 @@ class MacroKeyApp:
                           relief="flat", cursor="hand2", height=4, wraplength=150)
             b.pack(fill="both", expand=True)
             self.tiles.append(b)
-
         self.label(self.root, "CONFIGURE YOUR THREE KEYS", 10, "#a5b4fc", "bold").pack(
             anchor="w", padx=28, pady=(26, 10))
         area = tk.Frame(self.root, bg="#10131a")
@@ -159,15 +189,17 @@ class MacroKeyApp:
                       activebackground="#5365a0", relief="flat", cursor="hand2",
                       padx=14, pady=7).pack(side="right")
             self.fields.append((name, path))
-
         bottom = tk.Frame(self.root, bg="#10131a")
         bottom.pack(fill="x", padx=28, pady=22)
+        tk.Button(bottom, text="Enable background + Windows startup",
+                  command=self.background_startup, font=("Segoe UI", 9, "bold"),
+                  bg="#26734d", fg="white", activebackground="#329565",
+                  relief="flat", cursor="hand2", padx=12, pady=10).pack(side="left")
         tk.Button(bottom, text="Save & program keypad", command=self.save,
                   font=("Segoe UI", 10, "bold"), bg="#635bdb", fg="white",
                   activebackground="#7770ef", relief="flat", cursor="hand2",
                   padx=18, pady=10).pack(side="right")
-        self.label(bottom, "Keys 1–3 are assigned to F13, F14 and F15 internally.", 9,
-                   "#788397").pack(side="left", pady=10)
+        self.label(bottom, "F13 / F14 / F15", 9, "#788397").pack(side="left", padx=10, pady=10)
         self.root.bind("<Control-s>", lambda _e: self.save())
 
     def browse(self, entry):
@@ -190,18 +222,23 @@ class MacroKeyApp:
             self.update_tiles()
             self.register_hotkeys()
             if self.pad.dev:
-                if self.pad.program_launch_keys():
-                    self.set_status("Settings saved · keypad programmed and ready", True)
-                else:
-                    self.set_status("Settings saved · keypad programming failed", False)
+                programmed = self.pad.program_launch_keys()
+                self.set_status("Settings saved · keypad programmed" if programmed else
+                                "Settings saved · keypad programming failed", programmed)
             else:
                 self.set_status("Settings saved · connect the supported keypad to program it", False)
             if not quiet:
-                messagebox.showinfo("MacroKey", "Settings saved.\n" +
-                    ("The physical keys are programmed." if self.pad.dev else
-                     "The keypad is not connected; click Connect / Program when it is plugged in."))
+                messagebox.showinfo("MacroKey", "Settings saved.")
         except OSError as e:
             messagebox.showerror("MacroKey", f"Could not save settings:\n{e}")
+
+    def background_startup(self):
+        try:
+            self.save(quiet=True)
+            enable_startup()
+            messagebox.showinfo("MacroKey", "Background mode is running. MacroKey will also start automatically when you sign in to Windows. You can now close this window; the hotkey listener will keep running in the background.")
+        except Exception as exc:
+            messagebox.showerror("MacroKey", f"Could not enable background mode:\n{exc}")
 
     def update_tiles(self):
         for i, b in enumerate(self.tiles):
@@ -224,7 +261,7 @@ class MacroKeyApp:
 
     def register_hotkeys(self):
         if not keyboard:
-            self.set_status("Install failed: keyboard listener unavailable", False)
+            self.set_status("Hotkey listener unavailable", False)
             return
         for handle in self.hotkeys:
             try:
@@ -233,9 +270,9 @@ class MacroKeyApp:
                 pass
         self.hotkeys.clear()
         for i in range(3):
-            combo = f"ctrl+alt+shift+f{13+i}"
             try:
-                handle = keyboard.add_hotkey(combo, lambda n=i: self.root.after(0, self.launch, n), suppress=True)
+                handle = keyboard.add_hotkey(f"ctrl+alt+shift+f{13+i}",
+                    lambda n=i: self.root.after(0, self.launch, n), suppress=True)
                 self.hotkeys.append(handle)
             except Exception as exc:
                 self.set_status(f"Could not register key {i+1}: {exc}", False)
@@ -244,22 +281,15 @@ class MacroKeyApp:
         self.items = self.read_fields()
         target = self.items[i]["path"]
         if not target:
-            self.root.after(0, lambda: messagebox.showwarning(
-                "MacroKey", f"Choose an application for Button {i+1} first."))
+            messagebox.showwarning("MacroKey", f"Choose an application for Button {i+1} first.")
             return
         if not Path(target).exists():
-            self.root.after(0, lambda: messagebox.showerror(
-                "MacroKey", f"Cannot find this file:\n{target}"))
+            messagebox.showerror("MacroKey", f"Cannot find this file:\n{target}")
             return
         try:
-            os.startfile(target)
-        except AttributeError:
-            try:
-                subprocess.Popen([target], shell=False)
-            except OSError as e:
-                self.root.after(0, lambda: messagebox.showerror("MacroKey", str(e)))
+            launch_target(target)
         except OSError as e:
-            self.root.after(0, lambda: messagebox.showerror("MacroKey", f"Could not launch app:\n{e}"))
+            messagebox.showerror("MacroKey", f"Could not launch app:\n{e}")
 
     def close(self):
         for handle in self.hotkeys:
@@ -271,6 +301,8 @@ class MacroKeyApp:
         self.root.destroy()
 
 if __name__ == "__main__":
+    if "--background" in sys.argv:
+        raise SystemExit(run_background())
     root = tk.Tk()
     MacroKeyApp(root)
     root.mainloop()
