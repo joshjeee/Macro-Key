@@ -165,8 +165,8 @@ class MacroKeyApp:
     def __init__(self, root):
         self.root = root
         self.root.title("MacroKey")
-        self.root.geometry("720x570")
-        self.root.minsize(650, 520)
+        self.root.geometry("760x700")
+        self.root.minsize(700, 650)
         self.root.configure(bg="#10131a")
         self.items = load_settings()
         self.fields, self.tiles = [], []
