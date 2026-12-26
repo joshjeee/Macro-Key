@@ -235,7 +235,7 @@ class MacroKeyApp:
         for i in range(3):
             combo = f"ctrl+alt+shift+f{13+i}"
             try:
-                handle = keyboard.add_hotkey(combo, lambda n=i: self.launch(n), suppress=True)
+                handle = keyboard.add_hotkey(combo, lambda n=i: self.root.after(0, self.launch, n), suppress=True)
                 self.hotkeys.append(handle)
             except Exception as exc:
                 self.set_status(f"Could not register key {i+1}: {exc}", False)
