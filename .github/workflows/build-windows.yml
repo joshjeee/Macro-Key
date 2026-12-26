@@ -20,9 +20,9 @@ jobs:
         with:
           python-version: "3.12"
       - name: Install build tools and hardware libraries
-        run: python -m pip install --upgrade pip pyinstaller hidapi keyboard
+        run: python -m pip install --upgrade pip pyinstaller hidapi pywin32
       - name: Build standalone app
-        run: pyinstaller --noconfirm --clean --onefile --windowed --name MacroKey --collect-all hid main.py
+        run: pyinstaller --noconfirm --clean --onefile --windowed --name MacroKey --collect-all hid --hidden-import=win32com.client --hidden-import=pythoncom --hidden-import=pywintypes main.py
       - name: Package executable
         run: Compress-Archive -Path dist/MacroKey.exe -DestinationPath MacroKey-Windows.zip -Force
       - name: Upload build artifact
