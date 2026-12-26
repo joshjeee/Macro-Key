@@ -1,4 +1,10 @@
-import json, os, subprocess, tkinter as tk, threading, time, sys
+import json
+import os
+import subprocess
+import sys
+import threading
+import time
+import tkinter as tk
 from pathlib import Path
 from tkinter import filedialog, messagebox
 
@@ -6,63 +12,92 @@ try:
     import hid
 except ImportError:
     hid = None
+
 try:
-    import keyboard
+    import win32com.client
 except ImportError:
-    keyboard = None
+    win32com = None
 
 APP = "MacroKey"
 CONFIG = Path(os.environ.get("APPDATA", Path.home())) / APP / "settings.json"
-STARTUP = Path(os.environ.get("APPDATA", Path.home())) / r"Microsoft\\Windows\\Start Menu\\Programs\\Startup"
-STARTUP_SCRIPT = STARTUP / "MacroKey Background.vbs"
+SHORTCUT_DIR = Path(os.environ.get("APPDATA", Path.home())) / r"Microsoft\Windows\Start Menu\Programs\MacroKey"
+OLD_STARTUP_SCRIPT = Path(os.environ.get("APPDATA", Path.home())) / r"Microsoft\Windows\Start Menu\Programs\Startup\MacroKey Background.vbs"
+
 VID, PID = 0x1189, 0x8890
 REPORT_ID = 0x03
 ACTION_IDS = (1, 2, 3)
-TRIGGER_CODES = (104, 105, 106)
-TRIGGER_MODIFIERS = 0x07
+TRIGGER_CODES = (104, 105, 106)  # HID usages F13, F14, F15
+TRIGGER_MODIFIERS = 0x07         # Ctrl + Alt + Shift
+HOTKEYS = ("CTRL+ALT+SHIFT+F13", "CTRL+ALT+SHIFT+F14", "CTRL+ALT+SHIFT+F15")
 DEFAULTS = [{"name": f"Button {i+1}", "path": ""} for i in range(3)]
+
 
 def load_settings():
     try:
         items = json.loads(CONFIG.read_text(encoding="utf-8")).get("buttons", [])
-        return [{"name": str(items[i].get("name", DEFAULTS[i]["name"])),
-                 "path": str(items[i].get("path", ""))}
-                if i < len(items) and isinstance(items[i], dict) else DEFAULTS[i].copy()
-                for i in range(3)]
+        return [
+            {
+                "name": str(items[i].get("name", DEFAULTS[i]["name"])),
+                "path": str(items[i].get("path", "")),
+            } if i < len(items) and isinstance(items[i], dict) else DEFAULTS[i].copy()
+            for i in range(3)
+        ]
     except (OSError, ValueError, TypeError):
         return [x.copy() for x in DEFAULTS]
 
+
 def launch_target(target):
     if target and Path(target).exists():
-        try:
-            os.startfile(target)
-        except AttributeError:
-            subprocess.Popen([target], shell=False)
+        os.startfile(target)
 
-def run_background():
-    if not keyboard:
-        return 2
-    items = load_settings()
+
+def remove_legacy_startup():
+    # Remove the startup entry created by older MacroKey builds.
+    try:
+        OLD_STARTUP_SCRIPT.unlink(missing_ok=True)
+    except OSError:
+        pass
+
+
+def create_windows_shortcuts(items):
+    """Register app launch hotkeys through ordinary Windows .lnk shortcuts.
+
+    Explorer handles these shortcuts; MacroKey does not need to stay running.
+    """
+    if win32com is None:
+        raise RuntimeError("Windows shortcut support is unavailable. Reinstall the latest MacroKey build.")
+
+    SHORTCUT_DIR.mkdir(parents=True, exist_ok=True)
+    shell = win32com.client.Dispatch("WScript.Shell")
+    created = []
+
     for i, item in enumerate(items):
-        combo = f"ctrl+alt+shift+f{13+i}"
-        keyboard.add_hotkey(combo, lambda p=item["path"]: launch_target(p), suppress=True)
-    keyboard.wait()
-    return 0
+        shortcut_path = SHORTCUT_DIR / f"Button {i + 1}.lnk"
+        target = item["path"].strip()
 
-def enable_startup():
-    STARTUP.mkdir(parents=True, exist_ok=True)
-    executable = sys.executable if getattr(sys, "frozen", False) else str(Path(__file__).resolve())
-    if getattr(sys, "frozen", False):
-        command = f'"{executable}" --background'
-    else:
-        command = f'"{executable}" "{Path(__file__).resolve()}" --background'
-    # VBScript starts the listener without displaying a console window.
-    vbs = 'Set shell = CreateObject("WScript.Shell")\\nshell.Run "' + command.replace('"', '""') + '", 0, False\\n'
-    STARTUP_SCRIPT.write_text(vbs, encoding="utf-8")
-    flags = getattr(subprocess, "DETACHED_PROCESS", 0x00000008) | getattr(subprocess, "CREATE_NO_WINDOW", 0x08000000)
-    subprocess.Popen([executable, "--background"] if getattr(sys, "frozen", False)
-                     else [executable, str(Path(__file__).resolve()), "--background"],
-                     creationflags=flags, close_fds=True)
+        if not target:
+            try:
+                shortcut_path.unlink(missing_ok=True)
+            except OSError:
+                pass
+            continue
+
+        target_path = Path(target)
+        if not target_path.exists():
+            raise FileNotFoundError(f"Button {i + 1}: cannot find {target}")
+
+        shortcut = shell.CreateShortcut(str(shortcut_path))
+        shortcut.TargetPath = str(target_path)
+        shortcut.WorkingDirectory = str(target_path.parent)
+        shortcut.Description = f"MacroKey - {item['name']}"
+        shortcut.Hotkey = HOTKEYS[i]
+        shortcut.WindowStyle = 1
+        shortcut.IconLocation = str(target_path)
+        shortcut.Save()
+        created.append(str(shortcut_path))
+
+    return created
+
 
 class MacroPad:
     def __init__(self):
@@ -71,13 +106,15 @@ class MacroPad:
 
     def connect(self):
         if not hid:
-            return False, "hidapi is not installed"
+            return False, "HID library is unavailable"
         try:
             devices = hid.enumerate(VID, PID)
             if not devices:
                 return False, "Macro pad not found (VID 1189 / PID 8890)"
-            chosen = next((d for d in devices if d.get("interface_number") == 1),
-                          next((d for d in devices if "mi_01" in str(d.get("path", "")).lower()), devices[0]))
+            chosen = next(
+                (d for d in devices if d.get("interface_number") == 1),
+                next((d for d in devices if "mi_01" in str(d.get("path", "")).lower()), devices[0])
+            )
             self.dev = hid.device()
             self.dev.open_path(chosen["path"])
             self.dev.set_nonblocking(1)
@@ -103,8 +140,10 @@ class MacroPad:
         return False
 
     def program_launch_keys(self):
-        if not self.dev and not self.connect()[0]:
-            return False
+        if not self.dev:
+            connected, _ = self.connect()
+            if not connected:
+                return False
         ok = True
         for action, code in zip(ACTION_IDS, TRIGGER_CODES):
             ok = self.write([action, 1, 1, 0, TRIGGER_MODIFIERS, 0]) and ok
@@ -121,22 +160,22 @@ class MacroPad:
             pass
         self.dev = None
 
+
 class MacroKeyApp:
     def __init__(self, root):
         self.root = root
         self.root.title("MacroKey")
-        self.root.geometry("720x590")
-        self.root.minsize(650, 540)
+        self.root.geometry("720x570")
+        self.root.minsize(650, 520)
         self.root.configure(bg="#10131a")
         self.items = load_settings()
-        self.fields, self.tiles, self.hotkeys = [], [], []
+        self.fields, self.tiles = [], []
         self.pad = MacroPad()
-        self.status = tk.StringVar(value="Checking for macro pad…")
+        self.status = tk.StringVar(value="Ready to configure your three keys")
+        remove_legacy_startup()
         self.build()
         self.update_tiles()
         self.root.protocol("WM_DELETE_WINDOW", self.close)
-        self.root.after(250, self.detect_and_program)
-        self.root.after(500, self.register_hotkeys)
 
     def label(self, parent, text, size=10, color="#e5e7eb", weight="normal"):
         return tk.Label(parent, text=text, font=("Segoe UI", size, weight),
@@ -146,30 +185,29 @@ class MacroKeyApp:
         top = tk.Frame(self.root, bg="#10131a")
         top.pack(fill="x", padx=28, pady=(22, 8))
         self.label(top, "MACROKEY", 22, "#ffffff", "bold").pack(anchor="w")
-        self.label(top, "Three-key app launcher", 10, "#9ca3af").pack(anchor="w", pady=(3, 0))
+        self.label(top, "Three-key app launcher · configure once per PC", 10, "#9ca3af").pack(anchor="w", pady=(3, 0))
+
         statusrow = tk.Frame(self.root, bg="#1c2230", padx=14, pady=10)
         statusrow.pack(fill="x", padx=28, pady=(14, 18))
         self.status_label = tk.Label(statusrow, textvariable=self.status, font=("Segoe UI", 9),
                                      fg="#fbbf24", bg="#1c2230", anchor="w")
-        self.status_label.pack(side="left", fill="x", expand=True)
-        tk.Button(statusrow, text="Connect / Program", command=self.detect_and_program,
-                  font=("Segoe UI", 9, "bold"), bg="#30394c", fg="white",
-                  activebackground="#5365a0", relief="flat", cursor="hand2",
-                  padx=12, pady=6).pack(side="right")
-        self.label(self.root, "QUICK LAUNCH  ·  ALSO WORKS WITH THE PHYSICAL KEYS", 10,
+        self.status_label.pack(fill="x", expand=True)
+
+        self.label(self.root, "QUICK LAUNCH · ALSO WORKS WITH THE PHYSICAL KEYS", 10,
                    "#a5b4fc", "bold").pack(anchor="w", padx=28, pady=(4, 10))
         grid = tk.Frame(self.root, bg="#10131a")
         grid.pack(fill="x", padx=28)
         for i in range(3):
             card = tk.Frame(grid, bg="#1c2230", padx=10, pady=10)
             card.pack(side="left", fill="both", expand=True, padx=(0 if i == 0 else 9, 0))
-            b = tk.Button(card, text="", command=lambda n=i: self.launch(n),
-                          font=("Segoe UI", 13, "bold"), fg="white", bg="#30394c",
-                          activebackground="#5365a0", activeforeground="white",
-                          relief="flat", cursor="hand2", height=4, wraplength=150)
-            b.pack(fill="both", expand=True)
-            self.tiles.append(b)
-        self.label(self.root, "CONFIGURE YOUR THREE KEYS", 10, "#a5b4fc", "bold").pack(
+            button = tk.Button(card, text="", command=lambda n=i: self.launch(n),
+                               font=("Segoe UI", 13, "bold"), fg="white", bg="#30394c",
+                               activebackground="#5365a0", activeforeground="white",
+                               relief="flat", cursor="hand2", height=4, wraplength=150)
+            button.pack(fill="both", expand=True)
+            self.tiles.append(button)
+
+        self.label(self.root, "ASSIGN AN APPLICATION TO EACH KEY", 10, "#a5b4fc", "bold").pack(
             anchor="w", padx=28, pady=(26, 10))
         area = tk.Frame(self.root, bg="#10131a")
         area.pack(fill="x", padx=28)
@@ -189,120 +227,109 @@ class MacroKeyApp:
                       activebackground="#5365a0", relief="flat", cursor="hand2",
                       padx=14, pady=7).pack(side="right")
             self.fields.append((name, path))
+
         bottom = tk.Frame(self.root, bg="#10131a")
         bottom.pack(fill="x", padx=28, pady=22)
-        tk.Button(bottom, text="Enable background + Windows startup",
-                  command=self.background_startup, font=("Segoe UI", 9, "bold"),
-                  bg="#26734d", fg="white", activebackground="#329565",
-                  relief="flat", cursor="hand2", padx=12, pady=10).pack(side="left")
-        tk.Button(bottom, text="Save & program keypad", command=self.save,
+        tk.Button(bottom, text="Program Keys", command=self.save_and_program,
                   font=("Segoe UI", 10, "bold"), bg="#635bdb", fg="white",
                   activebackground="#7770ef", relief="flat", cursor="hand2",
-                  padx=18, pady=10).pack(side="right")
-        self.label(bottom, "F13 / F14 / F15", 9, "#788397").pack(side="left", padx=10, pady=10)
-        self.root.bind("<Control-s>", lambda _e: self.save())
+                  padx=22, pady=11).pack(side="right")
+        self.label(bottom, "No background app or startup task required", 9, "#86efac").pack(
+            side="left", pady=10)
+        self.root.bind("<Control-s>", lambda _event: self.save_and_program())
 
     def browse(self, entry):
-        p = filedialog.askopenfilename(title="Choose an app or shortcut",
+        path = filedialog.askopenfilename(
+            title="Choose an application or shortcut",
             filetypes=[("Applications and shortcuts", "*.exe *.lnk *.bat *.cmd *.url"),
-                       ("All files", "*.*")])
-        if p:
+                       ("All files", "*.*")]
+        )
+        if path:
             entry.delete(0, "end")
-            entry.insert(0, p)
+            entry.insert(0, path)
 
     def read_fields(self):
-        return [{"name": n.get().strip() or f"Button {i+1}", "path": p.get().strip()}
-                for i, (n, p) in enumerate(self.fields)]
+        return [
+            {"name": name.get().strip() or f"Button {i + 1}", "path": path.get().strip()}
+            for i, (name, path) in enumerate(self.fields)
+        ]
 
-    def save(self, quiet=False):
+    def save_and_program(self):
         self.items = self.read_fields()
         try:
             CONFIG.parent.mkdir(parents=True, exist_ok=True)
             CONFIG.write_text(json.dumps({"buttons": self.items}, indent=2), encoding="utf-8")
             self.update_tiles()
-            self.register_hotkeys()
-            if self.pad.dev:
-                programmed = self.pad.program_launch_keys()
-                self.set_status("Settings saved · keypad programmed" if programmed else
-                                "Settings saved · keypad programming failed", programmed)
-            else:
-                self.set_status("Settings saved · connect the supported keypad to program it", False)
-            if not quiet:
-                messagebox.showinfo("MacroKey", "Settings saved.")
-        except OSError as e:
-            messagebox.showerror("MacroKey", f"Could not save settings:\n{e}")
-
-    def background_startup(self):
-        try:
-            self.save(quiet=True)
-            enable_startup()
-            messagebox.showinfo("MacroKey", "Background mode is running. MacroKey will also start automatically when you sign in to Windows. You can now close this window; the hotkey listener will keep running in the background.")
+            created = create_windows_shortcuts(self.items)
         except Exception as exc:
-            messagebox.showerror("MacroKey", f"Could not enable background mode:\n{exc}")
+            messagebox.showerror("MacroKey", f"Could not create Windows launch shortcuts:\n{exc}")
+            self.set_status("Windows shortcut setup failed", False)
+            return
+
+        def worker():
+            connected, detail = self.pad.connect()
+            programmed = self.pad.program_launch_keys() if connected else False
+
+            def finish():
+                if connected and programmed:
+                    self.set_status("Ready · close MacroKey; the keys will keep working", True)
+                    messagebox.showinfo(
+                        "MacroKey",
+                        "Windows launch shortcuts created and keypad programmed.\n\n"
+                        "You can now close MacroKey. It does not need to run in the background."
+                    )
+                elif connected:
+                    self.set_status("Windows shortcuts created, but keypad programming failed", False)
+                    messagebox.showwarning(
+                        "MacroKey",
+                        "Windows shortcuts were created, but the keypad could not be programmed.\n"
+                        "Check that this is the supported keypad and try again."
+                    )
+                else:
+                    self.set_status(f"Windows shortcuts created · {detail}", False)
+                    messagebox.showwarning(
+                        "MacroKey",
+                        "Windows shortcuts were created, but the keypad was not detected.\n"
+                        "Reconnect the keypad and click Program Keys again."
+                    )
+            self.root.after(0, finish)
+
+        threading.Thread(target=worker, daemon=True).start()
 
     def update_tiles(self):
-        for i, b in enumerate(self.tiles):
+        for i, button in enumerate(self.tiles):
             configured = bool(self.items[i]["path"])
-            b.configure(text=f"{i+1}\n\n{self.items[i]['name'] if configured else 'Not configured'}",
-                        bg="#5149bd" if configured else "#30394c")
+            button.configure(
+                text=f"{i + 1}\n\n{self.items[i]['name'] if configured else 'Not configured'}",
+                bg="#5149bd" if configured else "#30394c"
+            )
 
     def set_status(self, text, good):
         self.status.set(text)
         self.status_label.configure(fg="#86efac" if good else "#fbbf24")
 
-    def detect_and_program(self):
-        def worker():
-            ok, msg = self.pad.connect()
-            if ok:
-                programmed = self.pad.program_launch_keys()
-                msg = "Macro pad connected · physical keys programmed" if programmed else "Pad detected, but programming failed"
-            self.root.after(0, lambda: self.set_status(msg, ok and "programmed" in msg))
-        threading.Thread(target=worker, daemon=True).start()
-
-    def register_hotkeys(self):
-        if not keyboard:
-            self.set_status("Hotkey listener unavailable", False)
-            return
-        for handle in self.hotkeys:
-            try:
-                keyboard.remove_hotkey(handle)
-            except Exception:
-                pass
-        self.hotkeys.clear()
-        for i in range(3):
-            try:
-                handle = keyboard.add_hotkey(f"ctrl+alt+shift+f{13+i}",
-                    lambda n=i: self.root.after(0, self.launch, n), suppress=True)
-                self.hotkeys.append(handle)
-            except Exception as exc:
-                self.set_status(f"Could not register key {i+1}: {exc}", False)
-
-    def launch(self, i):
+    def launch(self, index):
         self.items = self.read_fields()
-        target = self.items[i]["path"]
+        target = self.items[index]["path"]
         if not target:
-            messagebox.showwarning("MacroKey", f"Choose an application for Button {i+1} first.")
+            messagebox.showwarning("MacroKey", f"Choose an application for Button {index + 1} first.")
             return
         if not Path(target).exists():
             messagebox.showerror("MacroKey", f"Cannot find this file:\n{target}")
             return
         try:
             launch_target(target)
-        except OSError as e:
-            messagebox.showerror("MacroKey", f"Could not launch app:\n{e}")
+        except OSError as exc:
+            messagebox.showerror("MacroKey", f"Could not launch app:\n{exc}")
 
     def close(self):
-        for handle in self.hotkeys:
-            try:
-                keyboard.remove_hotkey(handle)
-            except Exception:
-                pass
         self.pad.close()
         self.root.destroy()
 
+
 if __name__ == "__main__":
-    if "--background" in sys.argv:
-        raise SystemExit(run_background())
+    if sys.platform != "win32":
+        raise SystemExit("MacroKey is designed for Windows.")
     root = tk.Tk()
     MacroKeyApp(root)
     root.mainloop()
