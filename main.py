@@ -150,11 +150,24 @@ class MacroPad:
             ok = self.write([action, 1, 1, 0, TRIGGER_MODIFIERS, 0]) and ok
             ok = self.write([action, 1, 1, 1, TRIGGER_MODIFIERS, code]) and ok
             time.sleep(0.025)
-        # 1189:8890 uses its own LED command framing. The device must be
-        # placed in LED-write mode, then receive the mode, then the LED save.
-        ok = self.write([0xA1, 0x01]) and ok
-        ok = self.write([0xB0, 0x18, int(led_mode)]) and ok
-        ok = self.write([0xAA, 0xA1]) and ok
+        if int(led_mode) == 4:
+            # The manufacturer's extended LED record format is required for
+            # "Light when pressed". It stores the effect in an LED record,
+            # rather than the legacy 8890 global mode byte.
+            #
+            # Report ID 03 is added by write(); payload:
+            # FE B0 01 08 00 00 00 00 00 01 00 04
+            ok = self.write([
+                0xFE, 0xB0, 0x01, 0x08, 0x00, 0x00,
+                0x00, 0x00, 0x00, 0x01, 0x00, 0x04
+            ]) and ok
+            time.sleep(0.05)
+            ok = self.write([0xFD, 0xFE, 0xFF]) and ok
+        else:
+            # Legacy 1189:8890 LED command used by Off and Breathing.
+            ok = self.write([0xA1, 0x01]) and ok
+            ok = self.write([0xB0, 0x18, int(led_mode)]) and ok
+            ok = self.write([0xAA, 0xA1]) and ok
         return ok
 
     def close(self):
