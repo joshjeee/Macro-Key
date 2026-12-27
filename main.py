@@ -28,7 +28,7 @@ REPORT_ID = 0x03
 ACTION_IDS = (1, 2, 3)
 TRIGGER_CODES = (104, 105, 106)  # HID usages F13, F14, F15
 TRIGGER_MODIFIERS = 0x07         # Ctrl + Alt + Shift
-LED_MODES = {"Off": 0, "Breathing": 2}
+LED_MODES = {"Off": 0, "Breathing": 2, "Light when pressed": 4}
 HOTKEYS = ("CTRL+ALT+SHIFT+F13", "CTRL+ALT+SHIFT+F14", "CTRL+ALT+SHIFT+F15")
 DEFAULTS = [{"name": f"Button {i+1}", "path": ""} for i in range(3)]
 
