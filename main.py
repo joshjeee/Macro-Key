@@ -28,7 +28,7 @@ REPORT_ID = 0x03
 ACTION_IDS = (1, 2, 3)
 TRIGGER_CODES = (104, 105, 106)  # HID usages F13, F14, F15
 TRIGGER_MODIFIERS = 0x07         # Ctrl + Alt + Shift
-LED_MODES = {"Off": 0, "Steady red": 0x11, "Breathing": 2, "Light when pressed": 4}
+LED_MODES = {"Off": 0, "Breathing": 2}
 HOTKEYS = ("CTRL+ALT+SHIFT+F13", "CTRL+ALT+SHIFT+F14", "CTRL+ALT+SHIFT+F15")
 DEFAULTS = [{"name": f"Button {i+1}", "path": ""} for i in range(3)]
 
@@ -150,25 +150,10 @@ class MacroPad:
             ok = self.write([action, 1, 1, 0, TRIGGER_MODIFIERS, 0]) and ok
             ok = self.write([action, 1, 1, 1, TRIGGER_MODIFIERS, code]) and ok
             time.sleep(0.025)
-        if int(led_mode) == 4:
-            # The manufacturer's extended LED record format is required for
-            # "Light when pressed". It stores the effect in an LED record,
-            # rather than the legacy 8890 global mode byte.
-            #
-            # Report ID 03 is added by write(); payload:
-            # FE B0 01 08 00 00 00 00 00 01 00 04
-            ok = self.write([
-                0xFE, 0xB0, 0x01, 0x08, 0x00, 0x00,
-                0x00, 0x00, 0x00, 0x01, 0x00, 0x04
-            ]) and ok
-            time.sleep(0.05)
-            ok = self.write([0xFD, 0xFE, 0xFF]) and ok
-        else:
-            # Legacy 1189:8890 LED command. The experimental red-steady
-            # value is 0x11: red selector (0x10) + Mode 1 (0x01).
-            ok = self.write([0xA1, 0x01]) and ok
-            ok = self.write([0xB0, 0x18, int(led_mode)]) and ok
-            ok = self.write([0xAA, 0xA1]) and ok
+        # Legacy 1189:8890 LED command for Off and Breathing.
+        ok = self.write([0xA1, 0x01]) and ok
+        ok = self.write([0xB0, 0x18, int(led_mode)]) and ok
+        ok = self.write([0xAA, 0xA1]) and ok
         return ok
 
     def close(self):
