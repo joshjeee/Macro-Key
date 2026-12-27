@@ -163,6 +163,8 @@ class MacroPad:
 
         led_mode = int(led_mode)
         led_color = int(led_color)
+        if led_mode in (0, 5):
+            led_color = 0  # Off and fixed-white modes ignore selected color.
         if led_mode <= 2 and led_color == 0:
             # Known legacy 1189:8890 command for the basic modes.
             ok = self.write([0xA1, 0x01]) and ok
