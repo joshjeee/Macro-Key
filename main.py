@@ -28,7 +28,7 @@ REPORT_ID = 0x03
 ACTION_IDS = (1, 2, 3)
 TRIGGER_CODES = (104, 105, 106)  # HID usages F13, F14, F15
 TRIGGER_MODIFIERS = 0x07         # Ctrl + Alt + Shift
-LED_MODES = {"Off": 0, "Breathing": 2, "Light when pressed": 4}
+LED_MODES = {"Off": 0, "Steady red": 0x11, "Breathing": 2, "Light when pressed": 4}
 HOTKEYS = ("CTRL+ALT+SHIFT+F13", "CTRL+ALT+SHIFT+F14", "CTRL+ALT+SHIFT+F15")
 DEFAULTS = [{"name": f"Button {i+1}", "path": ""} for i in range(3)]
 
@@ -164,7 +164,8 @@ class MacroPad:
             time.sleep(0.05)
             ok = self.write([0xFD, 0xFE, 0xFF]) and ok
         else:
-            # Legacy 1189:8890 LED command used by Off and Breathing.
+            # Legacy 1189:8890 LED command. The experimental red-steady
+            # value is 0x11: red selector (0x10) + Mode 1 (0x01).
             ok = self.write([0xA1, 0x01]) and ok
             ok = self.write([0xB0, 0x18, int(led_mode)]) and ok
             ok = self.write([0xAA, 0xA1]) and ok
