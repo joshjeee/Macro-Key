@@ -27,7 +27,7 @@ REPORT_ID = 0x03
 ACTION_IDS = (1, 2, 3)
 TRIGGER_CODES = (104, 105, 106)  # HID usages F13, F14, F15
 TRIGGER_MODIFIERS = 0x07         # Ctrl + Alt + Shift
-LED_MODES = {"Off": 0, "Breathing": 2}
+LED_MODES = {"Off": 0, "Blink last key (Reactive)": 1, "Running light (Breathing)": 2}
 HOTKEYS = ("CTRL+ALT+SHIFT+F13", "CTRL+ALT+SHIFT+F14", "CTRL+ALT+SHIFT+F15")
 DEFAULTS = [{"name": f"Button {i+1}", "path": ""} for i in range(3)]
 
@@ -176,11 +176,15 @@ class MacroKeyApp:
         self.root.protocol("WM_DELETE_WINDOW", self.close)
 
     def load_led_mode(self):
+        default = "Running light (Breathing)"
         try:
-            value = json.loads(CONFIG.read_text(encoding="utf-8")).get("led_mode", "Breathing")
-            return value if value in LED_MODES else "Breathing"
+            value = json.loads(CONFIG.read_text(encoding="utf-8")).get("led_mode", default)
+            # Migrate the old saved label without changing its hardware mode.
+            if value == "Breathing":
+                return default
+            return value if value in LED_MODES else default
         except (OSError, ValueError, TypeError):
-            return "Breathing"
+            return default
 
     def label(self, parent, text, size=10, color="#e5e7eb", weight="normal"):
         return tk.Label(parent, text=text, font=("Segoe UI", size, weight),
