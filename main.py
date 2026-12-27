@@ -150,9 +150,12 @@ class MacroPad:
             ok = self.write([action, 1, 1, 0, TRIGGER_MODIFIERS, 0]) and ok
             ok = self.write([action, 1, 1, 1, TRIGGER_MODIFIERS, code]) and ok
             time.sleep(0.025)
-        # VMacropad LED command: Off=0, Static=1, Breathing=2.
+        # Set the selected LED mode.
         ok = self.write([0xB0, 0x08, int(led_mode)]) and ok
+        # The manufacturer's original MINI KeyBoard software uses a separate
+        # LED flash-write command (A1 AA), in addition to the general flash save.
         ok = self.write([0xAA, 0xAA]) and ok
+        ok = self.write([0xA1, 0xAA]) and ok
         return ok
 
     def close(self):
