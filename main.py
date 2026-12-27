@@ -29,17 +29,17 @@ TRIGGER_CODES = (104, 105, 106)  # HID usages F13, F14, F15
 TRIGGER_MODIFIERS = 0x07         # Ctrl + Alt + Shift
 LED_MODES = {
     "Off (Mode 0)": 0,
-    "Steady / blink last key / backlight (Mode 1)": 1,
-    "Running light / shock / cycle (Mode 2)": 2,
-    "Reverse running / shock2 / neon (Mode 3)": 3,
-    "Light on press / reactive (Mode 4)": 4,
+    "Static / steady / blink last key (Mode 1)": 1,
+    "Breathing / wave / shock / cycle / running light (Mode 2)": 2,
+    "Shock2 / reverse wave / neon / rainbow (Mode 3)": 3,
+    "Press / light on press / reactive (Mode 4)": 4,
     "White backlight (Mode 5)": 5,
     "Unknown mode 6 (experimental)": 6,
     "Unknown mode 7 (experimental)": 7,
     "Unknown mode 8 (experimental)": 8,
 }
 LED_COLORS = {
-    "White / default (0)": 0,
+    "White / random / default (0)": 0,
     "Red (1)": 1,
     "Orange (2)": 2,
     "Yellow (3)": 3,
@@ -254,7 +254,7 @@ class MacroKeyApp:
 
     def load_led_color(self):
         old_names = {
-            "Default": "White / default (0)",
+            "Default": "White / random / default (0)",
             "White": "White / default (0)",
             "Red": "Red (1)",
             "Orange": "Orange (2)",
@@ -362,7 +362,7 @@ class MacroKeyApp:
                                 font=("Segoe UI", 9), width=48)
         protocol_menu["menu"].configure(bg="#1c2230", fg="white", activebackground="#5365a0")
         protocol_menu.pack(side="right", fill="x", expand=True, padx=(12, 0))
-        self.label(lighting, "Mode names vary by firmware. Colors work only with color-capable command formats.",
+        self.label(lighting, "Mode names vary by firmware. Try one command format at a time; color is ignored by mode-only.",
                    8, "#9ca3af").pack(anchor="w", pady=(6, 0))
 
         bottom = tk.Frame(self.root, bg="#10131a")
