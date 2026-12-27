@@ -28,14 +28,7 @@ REPORT_ID = 0x03
 ACTION_IDS = (1, 2, 3)
 TRIGGER_CODES = (104, 105, 106)  # HID usages F13, F14, F15
 TRIGGER_MODIFIERS = 0x07         # Ctrl + Alt + Shift
-LED_MODES = {
-    "0 · Off": 0,
-    "1 · Steady on": 1,
-    "2 · Sequential lighting, first to last": 2,
-    "3 · Sequential lighting, last to first": 3,
-    "4 · Lights when a key is pressed": 4,
-    "5 · White backlight": 5,
-}
+LED_MODES = {"Off": 0, "Breathing": 2}
 HOTKEYS = ("CTRL+ALT+SHIFT+F13", "CTRL+ALT+SHIFT+F14", "CTRL+ALT+SHIFT+F15")
 DEFAULTS = [{"name": f"Button {i+1}", "path": ""} for i in range(3)]
 
@@ -192,10 +185,10 @@ class MacroKeyApp:
 
     def load_led_mode(self):
         try:
-            value = json.loads(CONFIG.read_text(encoding="utf-8")).get("led_mode", "1 · Steady on")
-            return value if value in LED_MODES else "1 · Steady on"
+            value = json.loads(CONFIG.read_text(encoding="utf-8")).get("led_mode", "Breathing")
+            return value if value in LED_MODES else "Breathing"
         except (OSError, ValueError, TypeError):
-            return "1 · Steady on"
+            return "Breathing"
 
     def label(self, parent, text, size=10, color="#e5e7eb", weight="normal"):
         return tk.Label(parent, text=text, font=("Segoe UI", size, weight),
