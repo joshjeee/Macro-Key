@@ -36,7 +36,6 @@ LED_MODES = {
     "4 · Lights when a key is pressed": 4,
     "5 · White backlight": 5,
 }
-LED_COLORS = ("Red", "Orange", "Yellow", "Green", "Cyan", "Blue", "Purple", "Pink")
 HOTKEYS = ("CTRL+ALT+SHIFT+F13", "CTRL+ALT+SHIFT+F14", "CTRL+ALT+SHIFT+F15")
 DEFAULTS = [{"name": f"Button {i+1}", "path": ""} for i in range(3)]
 
@@ -183,7 +182,6 @@ class MacroKeyApp:
         self.root.configure(bg="#10131a")
         self.items = load_settings()
         self.led_mode = tk.StringVar(value=self.load_led_mode())
-        self.led_color = tk.StringVar(value=self.load_led_color())
         self.fields, self.tiles = [], []
         self.pad = MacroPad()
         self.status = tk.StringVar(value="Ready to configure your three keys")
@@ -198,13 +196,6 @@ class MacroKeyApp:
             return value if value in LED_MODES else "1 · Steady on"
         except (OSError, ValueError, TypeError):
             return "1 · Steady on"
-
-    def load_led_color(self):
-        try:
-            value = json.loads(CONFIG.read_text(encoding="utf-8")).get("led_color", "Purple")
-            return value if value in LED_COLORS else "Purple"
-        except (OSError, ValueError, TypeError):
-            return "Purple"
 
     def label(self, parent, text, size=10, color="#e5e7eb", weight="normal"):
         return tk.Label(parent, text=text, font=("Segoe UI", size, weight),
@@ -267,18 +258,6 @@ class MacroKeyApp:
         led_menu["menu"].configure(bg="#1c2230", fg="white", activebackground="#5365a0")
         led_menu.pack(side="right", fill="x", expand=True, padx=(12, 0))
 
-        colors = tk.Frame(self.root, bg="#1c2230", padx=12, pady=9)
-        colors.pack(fill="x", padx=28, pady=(8, 0))
-        self.label(colors, "BACKLIGHT COLOUR", 9, "#a5b4fc", "bold").pack(side="left")
-        color_menu = tk.OptionMenu(colors, self.led_color, *LED_COLORS)
-        color_menu.configure(bg="#30394c", fg="white", activebackground="#5365a0",
-                             activeforeground="white", relief="flat", highlightthickness=0,
-                             font=("Segoe UI", 9), width=12)
-        color_menu["menu"].configure(bg="#1c2230", fg="white", activebackground="#5365a0")
-        color_menu.pack(side="right")
-        self.label(self.root, "Colour choice is saved; hardware colour programming is not yet verified for this keypad.",
-                   8, "#fbbf24").pack(anchor="w", padx=30, pady=(5, 0))
-
         bottom = tk.Frame(self.root, bg="#10131a")
         bottom.pack(fill="x", padx=28, pady=16)
         tk.Button(bottom, text="Program Keys", command=self.save_and_program,
@@ -309,8 +288,7 @@ class MacroKeyApp:
         self.items = self.read_fields()
         try:
             CONFIG.parent.mkdir(parents=True, exist_ok=True)
-            CONFIG.write_text(json.dumps({"buttons": self.items, "led_mode": self.led_mode.get(),
-                                          "led_color": self.led_color.get()}, indent=2), encoding="utf-8")
+            CONFIG.write_text(json.dumps({"buttons": self.items, "led_mode": self.led_mode.get()}, indent=2), encoding="utf-8")
             self.update_tiles()
             created = create_windows_shortcuts(self.items)
         except Exception as exc:
