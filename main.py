@@ -236,14 +236,16 @@ class MacroKeyApp:
         self.root.protocol("WM_DELETE_WINDOW", self.close)
 
     def load_led_mode(self):
-        default = "Running light / shock / cycle (Mode 2)"
+        default = "Breathing / wave / shock / cycle / running light (Mode 2)"
         old_names = {
             "Off": "Off (Mode 0)",
             "Breathing": default,
             "Running light (Breathing)": default,
+            "Running light / shock / cycle (Mode 2)": default,
             "First-to-last glow / breathing (Mode 2)": default,
-            "Blink last key (Reactive)": "Steady / blink last key / backlight (Mode 1)",
-            "Steady on / blink last key (Mode 1)": "Steady / blink last key / backlight (Mode 1)",
+            "Blink last key (Reactive)": "Static / steady / blink last key (Mode 1)",
+            "Steady on / blink last key (Mode 1)": "Static / steady / blink last key (Mode 1)",
+            "Steady / blink last key / backlight (Mode 1)": "Static / steady / blink last key (Mode 1)",
         }
         try:
             value = json.loads(CONFIG.read_text(encoding="utf-8")).get("led_mode", default)
@@ -253,9 +255,11 @@ class MacroKeyApp:
             return default
 
     def load_led_color(self):
+        default = "White / random / default (0)"
         old_names = {
-            "Default": "White / random / default (0)",
-            "White": "White / default (0)",
+            "Default": default,
+            "White": default,
+            "White / default (0)": default,
             "Red": "Red (1)",
             "Orange": "Orange (2)",
             "Yellow": "Yellow (3)",
@@ -265,11 +269,11 @@ class MacroKeyApp:
             "Purple": "Purple (7)",
         }
         try:
-            value = json.loads(CONFIG.read_text(encoding="utf-8")).get("led_color", "White / default (0)")
+            value = json.loads(CONFIG.read_text(encoding="utf-8")).get("led_color", default)
             value = old_names.get(value, value)
-            return value if value in LED_COLORS else "White / default (0)"
+            return value if value in LED_COLORS else default
         except (OSError, ValueError, TypeError):
-            return "White / default (0)"
+            return default
 
     def load_led_protocol(self):
         default = "8890 mode-only · B0 18 (recommended)"
