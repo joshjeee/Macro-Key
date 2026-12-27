@@ -1,6 +1,5 @@
 import json
 import os
-import subprocess
 import sys
 import threading
 import time
@@ -70,8 +69,6 @@ def create_windows_shortcuts(items):
 
     SHORTCUT_DIR.mkdir(parents=True, exist_ok=True)
     shell = win32com.client.Dispatch("WScript.Shell")
-    created = []
-
     for i, item in enumerate(items):
         shortcut_path = SHORTCUT_DIR / f"Button {i + 1}.lnk"
         target = item["path"].strip()
@@ -95,9 +92,6 @@ def create_windows_shortcuts(items):
         shortcut.WindowStyle = 1
         shortcut.IconLocation = str(target_path)
         shortcut.Save()
-        created.append(str(shortcut_path))
-
-    return created
 
 
 class MacroPad:
@@ -118,7 +112,6 @@ class MacroPad:
             )
             self.dev = hid.device()
             self.dev.open_path(chosen["path"])
-            self.dev.set_nonblocking(1)
             return True, "Macro pad detected"
         except Exception as exc:
             self.dev = None
@@ -140,7 +133,7 @@ class MacroPad:
                 continue
         return False
 
-    def program_launch_keys(self, led_mode=1):
+    def program_launch_keys(self, led_mode):
         if not self.dev:
             connected, _ = self.connect()
             if not connected:
@@ -282,7 +275,7 @@ class MacroKeyApp:
             CONFIG.parent.mkdir(parents=True, exist_ok=True)
             CONFIG.write_text(json.dumps({"buttons": self.items, "led_mode": self.led_mode.get()}, indent=2), encoding="utf-8")
             self.update_tiles()
-            created = create_windows_shortcuts(self.items)
+            create_windows_shortcuts(self.items)
         except Exception as exc:
             messagebox.showerror("MacroKey", f"Could not create Windows launch shortcuts:\n{exc}")
             self.set_status("Windows shortcut setup failed", False)
