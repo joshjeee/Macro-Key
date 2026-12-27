@@ -28,32 +28,8 @@ ACTION_IDS = (1, 2, 3)
 TRIGGER_CODES = (104, 105, 106)  # HID usages F13, F14, F15
 TRIGGER_MODIFIERS = 0x07         # Ctrl + Alt + Shift
 LED_MODES = {
-    "Off (Mode 0)": 0,
-    "Static / steady / blink last key (Mode 1)": 1,
-    "Breathing / wave / shock / cycle / running light (Mode 2)": 2,
-    "Shock2 / reverse wave / neon / rainbow (Mode 3)": 3,
-    "Press / light on press / reactive (Mode 4)": 4,
-    "White backlight (Mode 5)": 5,
-    "Unknown mode 6 (experimental)": 6,
-    "Unknown mode 7 (experimental)": 7,
-    "Unknown mode 8 (experimental)": 8,
-}
-LED_COLORS = {
-    "White / random / default (0)": 0,
-    "Red (1)": 1,
-    "Orange (2)": 2,
-    "Yellow (3)": 3,
-    "Green (4)": 4,
-    "Cyan (5)": 5,
-    "Blue (6)": 6,
-    "Purple (7)": 7,
-}
-LED_PROTOCOLS = {
-    "8890 mode-only · B0 18 (recommended)": "mode_only",
-    "Legacy colour + mode · B0 08": "legacy_color",
-    "Packed colour + mode · B0 18 (experimental)": "packed_color",
-    "Extended LED record · FE B0": "extended",
-    "Extended LED record + commit (experimental)": "extended_commit",
+    "Off": 0,
+    "Breathing": 2,
 }
 HOTKEYS = ("CTRL+ALT+SHIFT+F13", "CTRL+ALT+SHIFT+F14", "CTRL+ALT+SHIFT+F15")
 DEFAULTS = [{"name": f"Button {i+1}", "path": ""} for i in range(3)]
@@ -160,51 +136,26 @@ class MacroPad:
                 continue
         return False
 
-    def program_launch_keys(self, led_mode, led_color=0, led_protocol="mode_only"):
+    def program_launch_keys(self, led_mode):
         if not self.dev:
             connected, _ = self.connect()
             if not connected:
                 return False
+
         ok = True
         for action, code in zip(ACTION_IDS, TRIGGER_CODES):
             ok = self.write([action, 1, 1, 0, TRIGGER_MODIFIERS, 0]) and ok
             ok = self.write([action, 1, 1, 1, TRIGGER_MODIFIERS, code]) and ok
             time.sleep(0.025)
 
-        led_mode = int(led_mode) & 0x0F
-        led_color = int(led_color) & 0x0F
-        if led_mode in (0, 5):
-            led_color = 0  # Off and fixed-white modes ignore selected color.
-        led_code = (led_color << 4) | led_mode
-
-        if led_protocol == "mode_only":
-            # CH57x-2 / 1189:8890 mode-only dialect used by ch57x-keyboard-tool
-            # and other configurators: A1 <layer>, B0 18 <mode>, AA A1.
-            ok = self.write([0xA1, 0x01]) and ok
-            ok = self.write([0xB0, 0x18, led_mode]) and ok
-            ok = self.write([0xAA, 0xA1]) and ok
-        elif led_protocol == "legacy_color":
-            # Decompiled MINI Keyboard legacy LED function:
-            # B0 08 <(colour << 4) | mode>, followed by the LED flash commit.
-            ok = self.write([0xB0, 0x08, led_code]) and ok
-            ok = self.write([0xAA, 0xA1]) and ok
-        elif led_protocol == "packed_color":
-            # Experimental combination: retain the 8890 layer-aware B0 18
-            # command but pack the selected color into the high nibble.
-            ok = self.write([0xA1, 0x01]) and ok
-            ok = self.write([0xB0, 0x18, led_code]) and ok
-            ok = self.write([0xAA, 0xA1]) and ok
-        elif led_protocol in ("extended", "extended_commit"):
-            # Extended LED record used by other firmware variants:
-            # FE B0 <layer> 08 ... 01 <layer> <(colour << 4) | mode>.
-            ok = self.write([
-                0xFE, 0xB0, 0x01, 0x08, 0x00, 0x00,
-                0x00, 0x00, 0x00, 0x01, 0x01, led_code
-            ]) and ok
-            if led_protocol == "extended_commit":
-                ok = self.write([0xFD, 0xFE, 0xFF]) and ok
-        else:
+        if led_mode not in (0, 2):
             return False
+
+        # Keep only the known 1189:8890 mode-only LED command.
+        # 0 = Off, 2 = Breathing.
+        ok = self.write([0xA1, 0x01]) and ok
+        ok = self.write([0xB0, 0x18, led_mode]) and ok
+        ok = self.write([0xAA, 0xA1]) and ok
         return ok
 
     def close(self):
@@ -220,13 +171,11 @@ class MacroKeyApp:
     def __init__(self, root):
         self.root = root
         self.root.title("MacroKey")
-        self.root.geometry("760x760")
-        self.root.minsize(700, 710)
+        self.root.geometry("760x660")
+        self.root.minsize(700, 620)
         self.root.configure(bg="#10131a")
         self.items = load_settings()
         self.led_mode = tk.StringVar(value=self.load_led_mode())
-        self.led_color = tk.StringVar(value=self.load_led_color())
-        self.led_protocol = tk.StringVar(value=self.load_led_protocol())
         self.fields, self.tiles = [], []
         self.pad = MacroPad()
         self.status = tk.StringVar(value="Ready to configure your three keys")
@@ -236,50 +185,10 @@ class MacroKeyApp:
         self.root.protocol("WM_DELETE_WINDOW", self.close)
 
     def load_led_mode(self):
-        default = "Breathing / wave / shock / cycle / running light (Mode 2)"
-        old_names = {
-            "Off": "Off (Mode 0)",
-            "Breathing": default,
-            "Running light (Breathing)": default,
-            "Running light / shock / cycle (Mode 2)": default,
-            "First-to-last glow / breathing (Mode 2)": default,
-            "Blink last key (Reactive)": "Static / steady / blink last key (Mode 1)",
-            "Steady on / blink last key (Mode 1)": "Static / steady / blink last key (Mode 1)",
-            "Steady / blink last key / backlight (Mode 1)": "Static / steady / blink last key (Mode 1)",
-        }
+        default = "Breathing"
         try:
             value = json.loads(CONFIG.read_text(encoding="utf-8")).get("led_mode", default)
-            value = old_names.get(value, value)
-            return value if value in LED_MODES else default
-        except (OSError, ValueError, TypeError):
-            return default
-
-    def load_led_color(self):
-        default = "White / random / default (0)"
-        old_names = {
-            "Default": default,
-            "White": default,
-            "White / default (0)": default,
-            "Red": "Red (1)",
-            "Orange": "Orange (2)",
-            "Yellow": "Yellow (3)",
-            "Green": "Green (4)",
-            "Cyan": "Cyan (5)",
-            "Blue": "Blue (6)",
-            "Purple": "Purple (7)",
-        }
-        try:
-            value = json.loads(CONFIG.read_text(encoding="utf-8")).get("led_color", default)
-            value = old_names.get(value, value)
-            return value if value in LED_COLORS else default
-        except (OSError, ValueError, TypeError):
-            return default
-
-    def load_led_protocol(self):
-        default = "8890 mode-only · B0 18 (recommended)"
-        try:
-            value = json.loads(CONFIG.read_text(encoding="utf-8")).get("led_protocol", default)
-            return value if value in LED_PROTOCOLS else default
+            return "Off" if value in ("Off", "Off (Mode 0)") else default
         except (OSError, ValueError, TypeError):
             return default
 
@@ -339,35 +248,13 @@ class MacroKeyApp:
 
         mode_row = tk.Frame(lighting, bg="#1c2230")
         mode_row.pack(fill="x")
-        self.label(mode_row, "LIGHTING MODE", 9, "#a5b4fc", "bold").pack(side="left")
+        self.label(mode_row, "LIGHTING", 9, "#a5b4fc", "bold").pack(side="left")
         led_menu = tk.OptionMenu(mode_row, self.led_mode, *LED_MODES.keys())
         led_menu.configure(bg="#30394c", fg="white", activebackground="#5365a0",
                            activeforeground="white", relief="flat", highlightthickness=0,
-                           font=("Segoe UI", 9), width=48)
+                           font=("Segoe UI", 9), width=20)
         led_menu["menu"].configure(bg="#1c2230", fg="white", activebackground="#5365a0")
         led_menu.pack(side="right", fill="x", expand=True, padx=(12, 0))
-
-        color_row = tk.Frame(lighting, bg="#1c2230")
-        color_row.pack(fill="x", pady=(8, 0))
-        self.label(color_row, "LED COLOR", 9, "#a5b4fc", "bold").pack(side="left")
-        color_menu = tk.OptionMenu(color_row, self.led_color, *LED_COLORS.keys())
-        color_menu.configure(bg="#30394c", fg="white", activebackground="#5365a0",
-                             activeforeground="white", relief="flat", highlightthickness=0,
-                             font=("Segoe UI", 9), width=48)
-        color_menu["menu"].configure(bg="#1c2230", fg="white", activebackground="#5365a0")
-        color_menu.pack(side="right", fill="x", expand=True, padx=(12, 0))
-
-        protocol_row = tk.Frame(lighting, bg="#1c2230")
-        protocol_row.pack(fill="x", pady=(8, 0))
-        self.label(protocol_row, "LED COMMAND", 9, "#a5b4fc", "bold").pack(side="left")
-        protocol_menu = tk.OptionMenu(protocol_row, self.led_protocol, *LED_PROTOCOLS.keys())
-        protocol_menu.configure(bg="#30394c", fg="white", activebackground="#5365a0",
-                                activeforeground="white", relief="flat", highlightthickness=0,
-                                font=("Segoe UI", 9), width=48)
-        protocol_menu["menu"].configure(bg="#1c2230", fg="white", activebackground="#5365a0")
-        protocol_menu.pack(side="right", fill="x", expand=True, padx=(12, 0))
-        self.label(lighting, "Mode names vary by firmware. Try one command format at a time; color is ignored by mode-only.",
-                   8, "#9ca3af").pack(anchor="w", pady=(6, 0))
 
         bottom = tk.Frame(self.root, bg="#10131a")
         bottom.pack(fill="x", padx=28, pady=16)
@@ -402,8 +289,6 @@ class MacroKeyApp:
             CONFIG.write_text(json.dumps({
                 "buttons": self.items,
                 "led_mode": self.led_mode.get(),
-                "led_color": self.led_color.get(),
-                "led_protocol": self.led_protocol.get(),
             }, indent=2), encoding="utf-8")
             self.update_tiles()
             create_windows_shortcuts(self.items)
@@ -412,13 +297,11 @@ class MacroKeyApp:
             self.set_status("Windows shortcut setup failed", False)
             return
 
+        selected_led_mode = LED_MODES[self.led_mode.get()]
+
         def worker():
             connected, detail = self.pad.connect()
-            programmed = self.pad.program_launch_keys(
-                LED_MODES[self.led_mode.get()],
-                LED_COLORS[self.led_color.get()],
-                LED_PROTOCOLS[self.led_protocol.get()]
-            ) if connected else False
+            programmed = self.pad.program_launch_keys(selected_led_mode) if connected else False
 
             def finish():
                 if connected and programmed:
